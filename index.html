@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PSL-HUB T05 LABORATORY EQUIPMENT BOOKING SYSTEM</title>
+<style>
+body {font-family: Arial, sans-serif; background:#f0f3f7; margin:0; padding:0;}
+header {background:#1c4e80; color:white; padding:15px; text-align:center; font-size:20px;}
+nav {display:flex; justify-content:center; gap:15px; background:#fff; padding:10px; box-shadow:0 2px 6px rgba(0,0,0,0.1);}
+nav button {padding:10px 18px; border:none; background:#1C4E80; color:white; border-radius:8px; cursor:pointer;}
+.page {display:none; padding:20px; max-width:1000px; margin:auto;}
+.active {display:block;}
+.equipment-card {display:flex; justify-content:space-between; align-items:center; background:white; padding:15px; margin-bottom:10px; border-radius:10px; box-shadow:0 2px 6px rgba(0,0,0,0.1);}
+.status {padding:6px 12px; border-radius:8px; font-size:14px; color:white;}
+.available {background:#3BA55D;}
+.maintenance {background:#D9534F;}
+button.tempah {padding:8px 15px; background:#1C4E80; color:white; border:none; border-radius:8px; cursor:pointer;}
+.form-box {background:white; padding:20px; border-radius:12px; box-shadow:0 4px 12px rgba(0,0,0,0.1);}
+input, select, textarea {width:100%; padding:10px; margin-top:10px; border-radius:8px; border:1px solid #ccc;}
+table {width:100%; border-collapse: collapse; margin-top:10px;}
+table td, table th {padding:8px; border:1px solid #ddd; text-align:center; vertical-align:top;}
+.delete-btn {background:red; color:white; border:none; border-radius:6px; padding:5px 10px; cursor:pointer; margin:2px;}
+#calendarFilter {margin-bottom:10px;}
+#calendarFilter button {margin:2px; padding:6px 12px; border-radius:6px; border:none; background:#1C4E80; color:white; cursor:pointer;}
+#calendarNav {margin-bottom:10px;}
+#calendarNav button {margin:2px; padding:6px 12px; border-radius:6px; border:none; background:#3BA55D; color:white; cursor:pointer;}
+</style>
+</head>
+<body>
+<header>PSL-HUB T05 LABORATORY EQUIPMENT BOOKING SYSTEM</header>
+<nav>
+  <button onclick="showPage('A')">A: Equipment List</button>
+  <button onclick="showPage('B')">B: Booking Form</button>
+  <button onclick="showPage('C')">C: Calendar</button>
+  <button onclick="showPage('D')">D: Admin Dashboard</button>
+</nav>
+
+<!-- PAGE A: Equipment List -->
+<section id="pageA" class="page active">
+<h2>Equipment List</h2>
+<div id="equipmentList"></div>
+</section>
+
+<!-- PAGE B: Booking Form -->
+<section id="pageB" class="page">
+<h2>Booking Form</h2>
+<div class="form-box">
+  <label>Name</label>
+  <input type="text" id="name" required>
+  <label>Matric/Staff No.</label>
+  <input type="text" id="matric" required>
+  <label>Phone No.</label>
+  <input type="text" id="phone" required>
+  <label>Equipment</label>
+  <select id="equipment"></select>
+  <label>Date</label>
+  <input type="date" id="date">
+  <label>Time Slot</label>
+  <select id="slot"></select>
+  <button onclick="addBooking()">Submit Booking</button>
+</div>
+</section>
+
+<!-- PAGE C: Calendar -->
+<section id="pageC" class="page">
+<h2>Booking Calendar</h2>
+<div id="calendarFilter"></div>
+<div id="calendarNav"><button onclick="prevMonth()">Previous Month</button><button onclick="nextMonth()">Next Month</button></div>
+<div id="calendarBox"></div>
+</section>
+
+<!-- PAGE D: Admin Dashboard -->
+<section id="pageD" class="page">
+<h2>Admin Dashboard</h2>
+<button onclick="exportExcel()">Export to Excel</button>
+<table id="adminTable">
+  <tr>
+    <th>Name</th><th>Matric/Staff No.</th><th>Phone No.</th><th>Equipment</th><th>Date</th><th>Slot</th><th>Action</th>
+  </tr>
+</table>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+const adminPassword = "admin123";
+const SHEET_API_URL = "https://script.google.com/macros/s/AKfycbz8FXwtCY2jjRsPo3VUg7FCpSv8FVzz7-202UL7PO0NhfJH-DkzHKBqmOtsuliyUXitRg/exec";
+
+function showPage(page){
+    if(page === "D"){
+        const password = prompt("Please enter admin password:");
+        if(password !== adminPassword){
+            alert("Wrong Password! Access denied.");
+            return;
+        }
+    }
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    document.getElementById('page' + page).classList.add('active');
+}
+
+const equipment = [
+  {name:"MICRO RAMAN MAPPING SYSTEM",slots:3,status:"maintenance"},
+  {name:"UV-VIS-NIR",slots:3,status:"available"},
+  {name:"SPECTROFLUOROMETER (PL)",slots:3,status:"available"},
+  {name:"ABBE REFRACTOMETER",slots:3,status:"available"},
+  {name:"OPTICAL MICROSCOPE",slots:3,status:"available"},
+  {name:"MAGNETRON SPUTTERING",slots:2,status:"available"},
+  {name:"THERMAL EVAPORATOR",slots:2,status:"available"},
+  {name:"TUBE FURNACE",slots:2,status:"available"}
+];
+
+const SLOTS_STANDARD={1:"8:30 A.M - 10:30 A.M",2:"10:30 A.M - 12:30 P.M",3:"2:30 P.M - 4:30 P.M"};
+const SLOTS_SPECIAL={1:"9:00 A.M - 12:00 P.M",2:"2:00 P.M - 5:00 P.M"};
+
+const eqSelect = document.getElementById('equipment');
+equipment.forEach(e => { const opt = document.createElement('option'); opt.textContent = e.name; eqSelect.appendChild(opt); });
+
+eqSelect.addEventListener('change', () => {
+  const selected = equipment.find(e => e.name === eqSelect.value);
+  const slotSelect = document.getElementById('slot');
+  slotSelect.innerHTML = '';
+  const slotsObj = selected.slots === 3 ? SLOTS_STANDARD : SLOTS_SPECIAL;
+  for(let i = 1; i <= selected.slots; i++){
+    const opt = document.createElement('option');
+    opt.value = i;
+    opt.textContent = `Slot ${i}: ${slotsObj[i]}`;
+    slotSelect.appendChild(opt);
+  }
+});
+
+function renderEquipment(){
+  const container = document.getElementById("equipmentList");
+  container.innerHTML = "";
+  equipment.forEach(item => {
+    const card = document.createElement("div");
+    card.className = "equipment-card";
+    const name = document.createElement("div"); name.textContent = item.name;
+    const status = document.createElement("div"); status.className = `status ${item.status}`; status.textContent = item.status.toUpperCase();
+    const button = document.createElement("button"); button.className = "tempah"; button.textContent = "Tempah"; button.disabled = item.status !== "available";
+    card.appendChild(name); card.appendChild(status); card.appendChild(button);
+    container.appendChild(card);
+  });
+}
+
+let bookings = [];
+async function getBookings(){
+  try {
+    const response = await fetch(SHEET_API_URL);
+    if(!response.ok) throw new Error('Fetch failed');
+    const data = await response.json();
+    bookings = data;
+  } catch(e){
+    console.warn('Could not fetch from Google Sheets. Using local data.');
+  }
+  return bookings;
+}
+
+async function addBooking(){
+  const name = document.getElementById("name").value;
+  const matric = document.getElementById("matric").value;
+  const phone = document.getElementById("phone").value;
+  const equipmentName = document.getElementById("equipment").value;
+  const date = document.getElementById("date").value;
+  const slot = document.getElementById("slot").value;
+
+  if(!name || !matric || !phone || !date){ alert("Please fill all fields"); return; }
+
+  bookings.push({name, matric, phone, equipment:equipmentName, date, slot});
+  alert("Booking successful!");
+  renderAdmin(); renderCalendar();
+}
+
+async function deleteBooking(rowIndex){
+  bookings.splice(rowIndex-2, 1);
+  alert('Booking deleted');
+  renderAdmin(); renderCalendar();
+}
+
+async function renderAdmin(){
+  const table = document.getElementById("adminTable");
+  await getBookings();
+  table.innerHTML = "<tr><th>Name</th><th>Matric/Staff No.</th><th>Phone No.</th><th>Equipment</th><th>Date</th><th>Slot</th><th>Action</th></tr>";
+  bookings.forEach((b,i)=>{
+    const row = table.insertRow();
+    row.insertCell(0).textContent = b.name;
+    row.insertCell(1).textContent = b.matric;
+    row.insertCell(2).textContent = b.phone;
+    row.insertCell(3).textContent = b.equipment;
+    row.insertCell(4).textContent = b.date;
+    const slotText = (equipment.find(e=>e.name===b.equipment).slots===3? SLOTS_STANDARD[b.slot]: SLOTS_SPECIAL[b.slot]);
+    row.insertCell(5).textContent = slotText;
+    const cell = row.insertCell(6);
+    const delBtn = document.createElement("button"); delBtn.textContent="Delete"; delBtn.className="delete-btn";
+    delBtn.onclick = ()=> deleteBooking(i+2);
+    cell.appendChild(delBtn);
+  });
+}
+
+// Calendar Navigation Variables
+let selectedEquipment='all';
+let currentMonth = new Date().getMonth();
+let currentYear = new Date().getFullYear();
+
+function showEquipmentCalendar(eqName){selectedEquipment=eqName; renderCalendar();}
+const filterDiv=document.getElementById('calendarFilter');
+filterDiv.innerHTML='<button onclick="showEquipmentCalendar(\'all\')">All</button>';
+equipment.forEach(eq=>{const btn=document.createElement('button'); btn.textContent=eq.name; btn.onclick=()=>showEquipmentCalendar(eq.name); filterDiv.appendChild(btn);});
+
+function prevMonth(){
+    currentMonth--;
+    if(currentMonth < 0){ currentMonth = 11; currentYear--; }
+    renderCalendar();
+}
+function nextMonth(){
+    currentMonth++;
+    if(currentMonth > 11){ currentMonth = 0; currentYear++; }
+    renderCalendar();
+}
+
+async function renderCalendar(){
+  const container=document.getElementById("calendarBox"); container.innerHTML="";
+  await getBookings();
+  const displayList = selectedEquipment==='all'? equipment.map(e=>e.name): [selectedEquipment];
+
+  displayList.forEach(eq => {
+    const eqDiv=document.createElement("div"); eqDiv.innerHTML=`<h3>${eq}</h3>`;
+    let firstDay=new Date(currentYear, currentMonth, 1);
+    let monthName=firstDay.toLocaleString('default',{month:'long'});
+    let year=firstDay.getFullYear();
+    let daysInMonth=new Date(year, currentMonth+1,0).getDate();
+
+    const table=document.createElement("table");
+    const header=table.insertRow(); ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].forEach(day=>{let th=document.createElement('th'); th.textContent=day; header.appendChild(th);});
+
+    let row=table.insertRow(); let dayOfWeek=firstDay.getDay(); for(let i=0;i<dayOfWeek;i++) row.insertCell();
+    for(let day=1;day<=daysInMonth;day++){
+      let dateStr=`${year}-${String(currentMonth+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+      let cell=row.insertCell(); cell.style.verticalAlign="top"; cell.innerHTML=`<strong>${day}</strong><br>`;
+      const currentEqObj = equipment.find(e=>e.name===eq); const slotCount = currentEqObj.slots;
+      for(let s=1;s<=slotCount;s++){
+        const booking = bookings.find(b=>b.equipment===eq && b.date===dateStr && b.slot==s);
+        const slotText = slotCount===3 ? SLOTS_STANDARD[s] : SLOTS_SPECIAL[s];
+        cell.innerHTML+=`Slot ${s}: ${booking?booking.name+' ('+booking.phone+')':'-'} (${slotText})<br>`;
+      }
+      dayOfWeek++; if(dayOfWeek>6){row=table.insertRow(); dayOfWeek=0;}
+    }
+    eqDiv.innerHTML+=`<h4>${monthName} ${year}</h4>`; eqDiv.appendChild(table);
+    container.appendChild(eqDiv);
+  });
+}
+
+renderEquipment(); renderAdmin(); renderCalendar();
+</script>
+</body>
+</html>
